@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdlib.h>   // atof
 #include <math.h>     // logf
+#include <stdio.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -19,38 +20,44 @@
 #include "lwip/inet.h"
 
 #include "htmlCreator.h"
+#include "esp_adc_cal.h"
 
+#include "owb.h"
+#include "owb_rmt.h"
+#include "ds18b20.h"
+
+#define ONE_WIRE_GPIO 4
 static const char *TAG = "AQUARIO";
 
-
+// Wi-Fi
 #define WIFI_SSID "Joao"
 #define WIFI_PASS "karin123"
 
-
+// GPIOs dos relés
 #define BOMBA_BASICA   GPIO_NUM_25
 #define BOMBA_ACIDA    GPIO_NUM_26
 #define AQUECEDOR      GPIO_NUM_12
 #define RESFRIADOR     GPIO_NUM_14
 
+// Config ADC e canal do pH
+#define PH_CHANNEL      ADC1_CHANNEL_6
+#define ADC_ATTEN       ADC_ATTEN_DB_11
+#define ADC_WIDTH_CFG   ADC_WIDTH_BIT_12
+#define NUM_SAMPLES     64
+#define PH7_VOLTAGE     2.76f
+#define PH4_VOLTAGE     3.07f
 
-#define NTC_ADC_CHANNEL    ADC1_CHANNEL_6   // GPIO34
-#define NTC_ADC_SAMPLES    32
-#define NTC_ADC_MAX        4095.0f
-
-#define NTC_R_SERIES       9700.0f        // resistor fixo ~10k
-#define NTC_R0             10000.0f       // NTC 10k @ 25°C
-#define NTC_T0_K           298.15f        // 25 em Kelvin
-#define NTC_BETA           3380.0f        // MF58 (conforme dados técnicos)
+static esp_adc_cal_characteristics_t adc_chars;
 
 // Tolerâncias para controle
-#define PH_TOL       0.10f
+#define PH_TOL       0.30f
 #define TEMP_TOL     0.5f
 
 // ---------------------------------------------------
 
 static httpd_handle_t s_server = NULL;
 
-// valores atuais (podem vir de sensores depois)
+// valores atuais (sensores)
 static float g_phAtual   = 7.0f;
 static float g_tempAtual = 20.0f;
 
@@ -58,7 +65,32 @@ static float g_tempAtual = 20.0f;
 static float g_idealPh   = 7.0f;
 static float g_idealTemp = 25.0f;
 
+// ---------------- Conversão pH / Leitura ADC ----------------
+
+float convert_voltage_to_ph(float V)
+{
+    float slope     = (7.0f - 4.0f) / (PH7_VOLTAGE - PH4_VOLTAGE);
+    float intercept = 7.0f - slope * PH7_VOLTAGE;
+    return slope * V + intercept;
+}
+
+float read_voltage()
+{
+    uint32_t sum = 0;
+
+    for (int i = 0; i < NUM_SAMPLES; i++) {
+        sum += adc1_get_raw(PH_CHANNEL);
+        vTaskDelay(pdMS_TO_TICKS(2));
+    }
+
+    uint32_t raw = sum / NUM_SAMPLES;
+
+    uint32_t mv = esp_adc_cal_raw_to_voltage(raw, &adc_chars);
+    return mv / 1000.0f;
+}
+
 // ---------------- GPIO ----------------
+
 static void io_init(void)
 {
     gpio_config_t io_conf;
@@ -131,61 +163,99 @@ static void handle_temp_action(const char *tempAction)
     }
 }
 
-// ---------------- NTC: Leitura de temperatura ----------------
-static float ntc_read_temperature_c(void)
-{
-    int adc_raw = 0;
+// ---------------- DS18B20: Leitura de temperatura + pH ----------------
 
-    // média de várias amostras
-    for (int i = 0; i < NTC_ADC_SAMPLES; i++) {
-        int sample = adc1_get_raw(NTC_ADC_CHANNEL);
-        adc_raw += sample;
-    }
-    adc_raw /= NTC_ADC_SAMPLES;
-
-    // extremos -> provavelmente circuito aberto/curto
-    if (adc_raw <= 5 || adc_raw >= 4090) {
-        ESP_LOGW(TAG, "Leitura NTC fora da faixa: adc_raw = %d", adc_raw);
-        return -100.0f; // valor claramente inválido
-    }
-
-    float raw = (float) adc_raw;
-
-    float r_ntc = NTC_R_SERIES * (raw / (NTC_ADC_MAX - raw));
-
-    // Modelo Beta (Steinhart simplificado)
-    float ln_ratio = logf(r_ntc / NTC_R0);
-    float inv_T = (1.0f / NTC_T0_K) + (ln_ratio / NTC_BETA);
-    float temp_k = 1.0f / inv_T;
-    float temp_c = temp_k - 273.15f;
-
-    // offset de calibração fino (ajuste na prática se necessário)
-    return temp_c - 5.0f
-}
-
-static void ntc_task(void *pvParameters)
+static void ds18b20_task(void *pvParameters)
 {
     (void) pvParameters;
 
-    while (1) {
-        float temp = ntc_read_temperature_c();
+    // ---- Inicializa OneWire com RMT ----
+    owb_rmt_driver_info rmt_driver_info;
+    OneWireBus *owb = owb_rmt_initialize(
+        &rmt_driver_info,
+        ONE_WIRE_GPIO,
+        RMT_CHANNEL_0,
+        RMT_CHANNEL_1
+    );
 
-        // faixa razoável pro sensor
-        if (temp > -20.0f && temp < 110.0f) {
-            g_tempAtual = temp;
+    if (!owb) {
+        ESP_LOGE(TAG, "Falha ao inicializar OneWire RMT");
+        vTaskDelete(NULL);
+    }
+
+    owb_use_crc(owb, true);
+
+    // ---- Busca dispositivo ----
+    ESP_LOGI(TAG, "Procurando dispositivos OneWire...");
+    OneWireBus_SearchState state;
+    bool found = false;
+
+    owb_status status = owb_search_first(owb, &state, &found);
+    if (status != OWB_STATUS_OK || !found) {
+        ESP_LOGE(TAG, "Nenhum DS18B20 encontrado! (status=%d)", status);
+        vTaskDelete(NULL);
+    }
+
+    OneWireBus_ROMCode rom = state.rom_code;
+
+    ESP_LOGI(TAG,
+             "Sensor encontrado! ROM = %02X-%02X-%02X-%02X-%02X-%02X-%02X-%02X",
+             rom.bytes[0], rom.bytes[1], rom.bytes[2], rom.bytes[3],
+             rom.bytes[4], rom.bytes[5], rom.bytes[6], rom.bytes[7]);
+
+    // ---- Inicializa driver DS18B20 ----
+    DS18B20_Info *sensor = ds18b20_malloc();
+    ds18b20_init(sensor, owb, rom);
+    ds18b20_use_crc(sensor, true);
+    ds18b20_set_resolution(sensor, DS18B20_RESOLUTION_12_BIT);
+
+    // Verificação opcional de parasite power
+    bool parasitic_power = false;
+    ds18b20_check_for_parasite_power(owb, &parasitic_power);
+    ESP_LOGI(TAG, "Parasitic power: %s", parasitic_power ? "SIM" : "NAO");
+
+    // ---- Leitura contínua ----
+    while (1) {
+        float temperature = 0.0f;
+
+        // Inicia a conversão
+        if (ds18b20_convert(sensor)) {
+            // Aguarda o tempo de conversão
+            ds18b20_wait_for_conversion(sensor);
+
+            // Lê a temperatura
+            if (ds18b20_read_temp(sensor, &temperature) == DS18B20_OK) {
+                ESP_LOGI(TAG, "Temperatura DS18B20 = %.2f °C", temperature);
+                g_tempAtual = temperature;
+            } else {
+                ESP_LOGE(TAG, "Erro ao ler temperatura do DS18B20");
+            }
         } else {
-            ESP_LOGW(TAG, "Temperatura NTC inválida: %.2f °C", temp);
+            ESP_LOGE(TAG, "Falha ao iniciar conversão no DS18B20");
         }
 
-        ESP_LOGI(TAG, "Temperatura NTC: %.2f °C", g_tempAtual);
+        // Leitura do pH (ADC)
+        float V = read_voltage();
+        float pH = convert_voltage_to_ph(V);
+        printf("Tensão: %.3f V | pH estimado: %.2f\n", V, pH);
+        g_phAtual = pH;
 
-        vTaskDelay(pdMS_TO_TICKS(2000)); // a cada 2 s
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
 }
+
+// ---------------- Task de controle ----------------
 
 static void control_task(void *pvParameters)
 {
     (void) pvParameters;
+
+    const TickType_t two_seconds = pdMS_TO_TICKS(1000);
+    const TickType_t one_minute  = pdMS_TO_TICKS(60000);
+
+    // Último momento em que cada bomba foi ligada
+    TickType_t last_acid_tick = 0;
+    TickType_t last_base_tick = 0;
 
     while (1) {
         float ph        = g_phAtual;
@@ -198,19 +268,41 @@ static void control_task(void *pvParameters)
         bool isCold   = (temp < (idealTemp - TEMP_TOL));
         bool isHot    = (temp > (idealTemp + TEMP_TOL));
 
-        // --- Controle de pH ---
+        TickType_t now = xTaskGetTickCount();
+
+        // --- Controle de pH: pulsos de 2 s com intervalo de 1 min ---
+
         if (isPhLow) {
-            // água ácida -> liga bomba de base
-            handle_ph_action("addBase");
+            // água ácida -> precisa de base
+            if (now - last_base_tick >= one_minute) {
+                ESP_LOGI(TAG, "Dose de BASE: ligando bomba básica por 2 s");
+                handle_ph_action("addBase");    // liga bomba básica
+                vTaskDelay(two_seconds);        // mantém ligada 2 s
+                handle_ph_action("none");       // desliga bombas
+                last_base_tick = xTaskGetTickCount();
+            } else {
+                // ainda no intervalo de espera, garante desligado
+                handle_ph_action("none");
+            }
         } else if (isPhHigh) {
-            // água básica -> liga bomba de ácido
-            handle_ph_action("addAcid");
+            // água básica -> precisa de ácido
+            if (now - last_acid_tick >= one_minute) {
+                ESP_LOGI(TAG, "Dose de ACIDO: ligando bomba ácida por 2 s");
+                handle_ph_action("addAcid");    // liga bomba ácida
+                vTaskDelay(two_seconds);        // mantém ligada 2 s
+                handle_ph_action("none");       // desliga bombas
+                last_acid_tick = xTaskGetTickCount();
+            } else {
+                // ainda no intervalo de espera, garante desligado
+                handle_ph_action("none");
+            }
         } else {
-            // pH dentro da faixa -> desliga bombas
+            // pH dentro da faixa, mantém bombas desligadas
             handle_ph_action("none");
         }
 
-        // --- Controle de temperatura ---
+        // --- Controle de temperatura (sem mudança na lógica) ---
+
         if (isCold) {
             handle_temp_action("heat");
         } else if (isHot) {
@@ -225,11 +317,13 @@ static void control_task(void *pvParameters)
                  ph, idealPh, temp, idealTemp,
                  isPhLow, isPhHigh, isCold, isHot);
 
-        vTaskDelay(pdMS_TO_TICKS(2000)); // mesmo período da leitura, pode ajustar se quiser
+        // Loop de controle a cada 2 s
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
 }
 
 // ---------------- HTTP Handlers ----------------
+
 static esp_err_t root_get_handler(httpd_req_t *req)
 {
     // versão em C: chama função global getHTMLPage
@@ -333,6 +427,7 @@ static httpd_handle_t start_webserver(void)
 }
 
 // ---------------- Wi-Fi ----------------
+
 static void wifi_event_handler(void* arg,
                                esp_event_base_t event_base,
                                int32_t event_id,
@@ -381,6 +476,7 @@ static void wifi_init_sta(void)
 }
 
 // ---------------- app_main ----------------
+
 void app_main(void)
 {
     // NVS
@@ -396,12 +492,14 @@ void app_main(void)
 
     io_init();       // configura GPIOs e desliga tudo
 
-    // === ADC para o NTC ===
-    adc1_config_width(ADC_WIDTH_BIT_12);
-    adc1_config_channel_atten(NTC_ADC_CHANNEL, ADC_ATTEN_DB_11); // até ~3,3V
+    // Configura ADC para leitura do pH
+    adc1_config_width(ADC_WIDTH_CFG);
+    adc1_config_channel_atten(PH_CHANNEL, ADC_ATTEN);
+    esp_adc_cal_characterize(ADC_UNIT_1, ADC_ATTEN, ADC_WIDTH_CFG, 1100, &adc_chars);
 
-    // Task que atualiza g_tempAtual lendo o NTC
-    xTaskCreate(ntc_task, "ntc_task", 4096, NULL, 5, NULL);
+    // Task que atualiza g_tempAtual (DS18B20) e g_phAtual (pH)
+    xTaskCreate(ds18b20_task, "ds18b20_task", 4096, NULL, 5, NULL);
+
     // Task de controle automático dos relés (bomba ácida/básica e aquecedor/resfriador)
     xTaskCreate(control_task, "control_task", 4096, NULL, 5, NULL);
 

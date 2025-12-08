@@ -5,7 +5,7 @@
   "idf.openOcdConfigs": [
     "board/esp32-wrover-kit-3.3v.cfg"
   ],
-  "idf.portWin": "COM6",
+  "idf.portWin": "COM3",
   "idf.toolsPathWin": "C:\\Espressif",
   "idf.customExtraVars": {
     "IDF_TARGET": "esp32"
@@ -17,7 +17,8 @@
     "--compile-commands-dir=${workspaceFolder}\\build"
   ],
   "files.associations": {
-    "stdio.h": "c"
+    "stdio.h": "c",
+    "inet.h": "c"
   },
   "idf.flashType": "UART"
 }

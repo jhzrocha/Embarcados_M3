@@ -11,4 +11,8 @@ idf_component_register(
         esp_event
         esp_http_server
         driver
+        esp_adc
+        esp32-owb
+        esp32-ds18b20
 )
+        

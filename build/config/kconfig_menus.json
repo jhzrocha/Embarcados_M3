@@ -6261,6 +6261,112 @@
                     {
                         "children": [],
                         "depends_on": null,
+                        "help": "Place ISR version ADC oneshot mode read function into IRAM.",
+                        "id": "ADC_ONESHOT_CTRL_FUNC_IN_IRAM",
+                        "name": "ADC_ONESHOT_CTRL_FUNC_IN_IRAM",
+                        "range": null,
+                        "title": "Place ISR version ADC oneshot mode read function into IRAM",
+                        "type": "bool"
+                    },
+                    {
+                        "children": [],
+                        "depends_on": "SOC_ADC_DMA_SUPPORTED",
+                        "help": "Ensure the ADC continuous mode ISR is IRAM-Safe. When enabled, the ISR handler\nwill be available when the cache is disabled.",
+                        "id": "ADC_CONTINUOUS_ISR_IRAM_SAFE",
+                        "name": "ADC_CONTINUOUS_ISR_IRAM_SAFE",
+                        "range": null,
+                        "title": "ADC continuous mode driver ISR IRAM-Safe",
+                        "type": "bool"
+                    },
+                    {
+                        "children": [
+                            {
+                                "children": [],
+                                "depends_on": "IDF_TARGET_ESP32",
+                                "help": "Some ESP32s have Two Point calibration values burned into eFuse BLOCK3.\nThis option will allow the ADC calibration component to characterize the\nADC-Voltage curve using Two Point values if they are available.",
+                                "id": "ADC_CALI_EFUSE_TP_ENABLE",
+                                "name": "ADC_CALI_EFUSE_TP_ENABLE",
+                                "range": null,
+                                "title": "Use Two Point Values",
+                                "type": "bool"
+                            },
+                            {
+                                "children": [],
+                                "depends_on": "IDF_TARGET_ESP32",
+                                "help": "Some ESP32s have Vref burned into eFuse BLOCK0. This option will allow\nthe ADC calibration component to characterize the ADC-Voltage curve using\neFuse Vref if it is available.",
+                                "id": "ADC_CALI_EFUSE_VREF_ENABLE",
+                                "name": "ADC_CALI_EFUSE_VREF_ENABLE",
+                                "range": null,
+                                "title": "Use eFuse Vref",
+                                "type": "bool"
+                            },
+                            {
+                                "children": [],
+                                "depends_on": "IDF_TARGET_ESP32",
+                                "help": "This option will allow the ADC calibration component to use Lookup Tables\nto correct for non-linear behavior in 11db attenuation. Other attenuations\ndo not exhibit non-linear behavior hence will not be affected by this option.",
+                                "id": "ADC_CALI_LUT_ENABLE",
+                                "name": "ADC_CALI_LUT_ENABLE",
+                                "range": null,
+                                "title": "Use Lookup Tables",
+                                "type": "bool"
+                            }
+                        ],
+                        "depends_on": "IDF_TARGET_ESP32",
+                        "id": "component-config-adc-and-adc-calibration-adc-calibration-configurations",
+                        "title": "ADC Calibration Configurations",
+                        "type": "menu"
+                    },
+                    {
+                        "children": [],
+                        "depends_on": "SOC_DAC_SUPPORTED",
+                        "help": "By default, this is set. The ADC oneshot driver will disable the output of the\ncorresponding DAC channels:\nESP32:   IO25 and IO26\nESP32S2: IO17 and IO18\n\nDisable this option so as to measure the output of DAC by internal ADC, for test usage.",
+                        "id": "ADC_DISABLE_DAC_OUTPUT",
+                        "name": "ADC_DISABLE_DAC_OUTPUT",
+                        "range": null,
+                        "title": "Disable DAC when ADC2 is in use",
+                        "type": "bool"
+                    },
+                    {
+                        "children": [],
+                        "depends_on": "IDF_TARGET_ESP32C3 || IDF_TARGET_ESP32S3",
+                        "help": "On ESP32C3 and ESP32S3, ADC2 Digital Controller is not stable. Therefore,\nADC2 continuous mode is not suggested on ESP32S3 and ESP32C3\n\nIf you stick to this, you can enable this option to force use ADC2 under above conditions.\nFor more details, you can search for errata on espressif website.",
+                        "id": "ADC_CONTINUOUS_FORCE_USE_ADC2_ON_C3_S3",
+                        "name": "ADC_CONTINUOUS_FORCE_USE_ADC2_ON_C3_S3",
+                        "range": null,
+                        "title": "Force use ADC2 continuous mode on ESP32S3 or ESP32C3",
+                        "type": "bool"
+                    },
+                    {
+                        "children": [],
+                        "depends_on": "IDF_TARGET_ESP32C3",
+                        "help": "On ESP32C3, ADC2 Digital Controller is not stable. Therefore,\nADC2 oneshot mode is not suggested on ESP32C3\n\nIf you stick to this, you can enable this option to force use ADC2 under above conditions.\nFor more details, you can search for errata on espressif website.",
+                        "id": "ADC_ONESHOT_FORCE_USE_ADC2_ON_C3",
+                        "name": "ADC_ONESHOT_FORCE_USE_ADC2_ON_C3",
+                        "range": null,
+                        "title": "Force use ADC2 oneshot mode on ESP32C3",
+                        "type": "bool"
+                    },
+                    {
+                        "children": [],
+                        "depends_on": null,
+                        "help": "whether to enable the debug log message for ADC driver.\nNote that this option only controls the ADC driver log, will not affect other drivers.\n\nnote: This cannot be used in the ADC legacy driver.",
+                        "id": "ADC_ENABLE_DEBUG_LOG",
+                        "name": "ADC_ENABLE_DEBUG_LOG",
+                        "range": null,
+                        "title": "Enable ADC debug log",
+                        "type": "bool"
+                    }
+                ],
+                "depends_on": null,
+                "id": "component-config-adc-and-adc-calibration",
+                "title": "ADC and ADC Calibration",
+                "type": "menu"
+            },
+            {
+                "children": [
+                    {
+                        "children": [],
+                        "depends_on": null,
                         "help": null,
                         "id": "ESP_COEX_ENABLED",
                         "name": "ESP_COEX_ENABLED",

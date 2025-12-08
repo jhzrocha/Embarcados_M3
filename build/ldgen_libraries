@@ -114,5 +114,11 @@ C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_driver_sdm/libesp_driver_sdm.a
 C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_driver_i2c/libesp_driver_i2c.a
 C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_driver_ledc/libesp_driver_ledc.a
 C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_driver_twai/libesp_driver_twai.a
-C:/Users/jhzro/m3-embarcados/build/esp-idf/main/libmain.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_adc/libesp_adc.a
 C:/Users/jhzro/m3-embarcados/build/esp-idf/driver/libdriver.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp32-owb/libesp32-owb.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp32-ds18b20/libesp32-ds18b20.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp32-owb/libesp32-owb.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/main/libmain.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp_adc/libesp_adc.a
+C:/Users/jhzro/m3-embarcados/build/esp-idf/esp32-ds18b20/libesp32-ds18b20.a
